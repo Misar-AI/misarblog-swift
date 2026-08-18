@@ -2,6 +2,26 @@ import Foundation
 
 #if canImport(FoundationNetworking)
 import FoundationNetworking
+
+/// swift-corelibs-foundation has no async `data(for:)`, so this package did not
+/// build on Linux — which is where CI runs. Bridging the completion-handler API
+/// keeps the SDK one implementation on every platform.
+extension URLSession {
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        try await withCheckedThrowingContinuation { continuation in
+            let task = dataTask(with: request) { data, response, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else if let data, let response {
+                    continuation.resume(returning: (data, response))
+                } else {
+                    continuation.resume(throwing: URLError(.badServerResponse))
+                }
+            }
+            task.resume()
+        }
+    }
+}
 #endif
 
 // MARK: - Client
@@ -167,6 +187,18 @@ public final class MisarBlogClient {
         return .apiError(status: status, message: message, requiredScope: requiredScope, grantedScopes: grantedScopes)
     }
 
+    /// Percent-encode a value for use as a single path segment.
+    ///
+    /// Query values were encoded but path segments were interpolated raw, so a
+    /// slug containing a space produced an invalid URL and the request failed
+    /// before it was sent. Only unreserved characters are kept, so a `/` cannot
+    /// change the shape of the path either.
+    internal static func segment(_ value: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+    }
+
     // MARK: Query helper
 
     /// Build a `?a=b&c=d` string from name/value pairs, dropping nil values and
@@ -184,26 +216,26 @@ public final class MisarBlogClient {
 
     // MARK: - Resource accessors
 
-    public lazy var ai              = AIResource(client: self)
-    public lazy var articles        = ArticlesResource(client: self)
-    public lazy var images          = ImagesResource(client: self)
-    public lazy var profile         = ProfileResource(client: self)
-    public lazy var plan            = PlanResource(client: self)
-    public lazy var reactions       = ReactionsResource(client: self)
-    public lazy var recommendations = RecommendationsResource(client: self)
-    public lazy var search          = SearchResource(client: self)
-    public lazy var series          = SeriesResource(client: self)
-    public lazy var trial           = TrialResource(client: self)
-    public lazy var analytics       = AnalyticsResource(client: self)
-    public lazy var upsell          = UpsellResource(client: self)
-    public lazy var comments        = CommentsResource(client: self)
-    public lazy var follows         = FollowsResource(client: self)
+    public var ai:              AIResource { AIResource(client: self) }
+    public var articles:        ArticlesResource { ArticlesResource(client: self) }
+    public var images:          ImagesResource { ImagesResource(client: self) }
+    public var profile:         ProfileResource { ProfileResource(client: self) }
+    public var plan:            PlanResource { PlanResource(client: self) }
+    public var reactions:       ReactionsResource { ReactionsResource(client: self) }
+    public var recommendations: RecommendationsResource { RecommendationsResource(client: self) }
+    public var search:          SearchResource { SearchResource(client: self) }
+    public var series:          SeriesResource { SeriesResource(client: self) }
+    public var trial:           TrialResource { TrialResource(client: self) }
+    public var analytics:       AnalyticsResource { AnalyticsResource(client: self) }
+    public var upsell:          UpsellResource { UpsellResource(client: self) }
+    public var comments:        CommentsResource { CommentsResource(client: self) }
+    public var follows:         FollowsResource { FollowsResource(client: self) }
 }
 
 // MARK: - AIResource
 
 public class AIResource {
-    private unowned let client: MisarBlogClient
+    private let client: MisarBlogClient
     init(client: MisarBlogClient) { self.client = client }
 
     /// POST /ai/complete — freeform completion.
@@ -226,7 +258,7 @@ public class AIResource {
 // MARK: - ArticlesResource
 
 public class ArticlesResource {
-    private unowned let client: MisarBlogClient
+    private let client: MisarBlogClient
     init(client: MisarBlogClient) { self.client = client }
 
     /// GET /articles — list the caller's articles.
@@ -250,13 +282,13 @@ public class ArticlesResource {
 
     /// GET /articles/{slug} — fetch a single article.
     public func get(slug: String) async throws -> [String: Any] {
-        try await client.request(method: "GET", path: "/articles/\(slug)")
+        try await client.request(method: "GET", path: "/articles/\(MisarBlogClient.segment(slug))")
     }
 
     /// PATCH /articles/{slug} — update title/body/tags or publish.
     /// `data` accepts: `title`, `body_markdown`, `tags`, `publish`.
     public func update(slug: String, data: [String: Any]) async throws -> [String: Any] {
-        try await client.request(method: "PATCH", path: "/articles/\(slug)", body: data)
+        try await client.request(method: "PATCH", path: "/articles/\(MisarBlogClient.segment(slug))", body: data)
     }
 
     /// POST /articles — publish (or schedule) a new article.
@@ -276,7 +308,7 @@ public class ArticlesResource {
 // MARK: - ImagesResource
 
 public class ImagesResource {
-    private unowned let client: MisarBlogClient
+    private let client: MisarBlogClient
     init(client: MisarBlogClient) { self.client = client }
 
     /// POST /images/generate — AI cover-image generation.
@@ -295,7 +327,7 @@ public class ImagesResource {
 // MARK: - ProfileResource
 
 public class ProfileResource {
-    private unowned let client: MisarBlogClient
+    private let client: MisarBlogClient
     init(client: MisarBlogClient) { self.client = client }
 
     /// GET /me — the authenticated author's profile.
@@ -307,7 +339,7 @@ public class ProfileResource {
 // MARK: - PlanResource
 
 public class PlanResource {
-    private unowned let client: MisarBlogClient
+    private let client: MisarBlogClient
     init(client: MisarBlogClient) { self.client = client }
 
     /// GET /plan — current subscription plan + limits.
@@ -319,7 +351,7 @@ public class PlanResource {
 // MARK: - ReactionsResource
 
 public class ReactionsResource {
-    private unowned let client: MisarBlogClient
+    private let client: MisarBlogClient
     init(client: MisarBlogClient) { self.client = client }
 
     /// GET /reactions — reaction counts for an article.
@@ -343,7 +375,7 @@ public class ReactionsResource {
 // MARK: - RecommendationsResource
 
 public class RecommendationsResource {
-    private unowned let client: MisarBlogClient
+    private let client: MisarBlogClient
     init(client: MisarBlogClient) { self.client = client }
 
     /// GET /recommendations — related articles for a given article.
@@ -356,7 +388,7 @@ public class RecommendationsResource {
 // MARK: - SearchResource
 
 public class SearchResource {
-    private unowned let client: MisarBlogClient
+    private let client: MisarBlogClient
     init(client: MisarBlogClient) { self.client = client }
 
     /// GET /search — full-text article search with filters.
@@ -388,7 +420,7 @@ public class SearchResource {
 // MARK: - SeriesResource
 
 public class SeriesResource {
-    private unowned let client: MisarBlogClient
+    private let client: MisarBlogClient
     init(client: MisarBlogClient) { self.client = client }
 
     /// GET /series — list the caller's series.
@@ -407,14 +439,14 @@ public class SeriesResource {
     public func addArticle(slug: String, articleSlug: String, position: Int? = nil) async throws -> [String: Any] {
         var body: [String: Any] = ["article_slug": articleSlug]
         if let position = position { body["position"] = position }
-        return try await client.request(method: "POST", path: "/series/\(slug)/articles", body: body)
+        return try await client.request(method: "POST", path: "/series/\(MisarBlogClient.segment(slug))/articles", body: body)
     }
 }
 
 // MARK: - TrialResource
 
 public class TrialResource {
-    private unowned let client: MisarBlogClient
+    private let client: MisarBlogClient
     init(client: MisarBlogClient) { self.client = client }
 
     /// GET /trial — trial eligibility/status.
@@ -434,7 +466,7 @@ public class TrialResource {
 // MARK: - AnalyticsResource
 
 public class AnalyticsResource {
-    private unowned let client: MisarBlogClient
+    private let client: MisarBlogClient
     init(client: MisarBlogClient) { self.client = client }
 
     /// GET /analytics — author analytics summary over a window of days.
@@ -447,7 +479,7 @@ public class AnalyticsResource {
 // MARK: - UpsellResource
 
 public class UpsellResource {
-    private unowned let client: MisarBlogClient
+    private let client: MisarBlogClient
     init(client: MisarBlogClient) { self.client = client }
 
     /// GET /upsell-funnel — upsell/conversion funnel metrics.
@@ -461,7 +493,7 @@ public class UpsellResource {
 
 /// `GET /comments` — an article's comment thread.
 public class CommentsResource {
-    private unowned let client: MisarBlogClient
+    private let client: MisarBlogClient
     init(client: MisarBlogClient) { self.client = client }
 
     /// List an article's comments, newest first, replies nested one level deep.
@@ -484,7 +516,7 @@ public class CommentsResource {
 
 /// `GET /follows` — follower counts and the caller's follow state.
 public class FollowsResource {
-    private unowned let client: MisarBlogClient
+    private let client: MisarBlogClient
     init(client: MisarBlogClient) { self.client = client }
 
     /// Follower/following counts for a profile, plus whether the key's owner

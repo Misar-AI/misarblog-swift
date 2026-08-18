@@ -1,5 +1,11 @@
 import Foundation
 
+// URLSession, URLRequest and HTTPURLResponse live in FoundationNetworking on
+// Linux rather than Foundation.
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
 // MARK: - Typed models
 //
 // The dev API returns plain JSON. Resource methods hand back the decoded

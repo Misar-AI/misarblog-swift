@@ -11,6 +11,10 @@ dependencies: [
 ]
 ```
 
+> The standalone repository carries **no version tag yet**, so a `from:`
+> requirement cannot resolve until the first release publishes one. Until
+> then, depend on `branch: "main"`.
+
 ## Quick start
 
 ```swift
